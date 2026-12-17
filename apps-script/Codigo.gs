@@ -193,3 +193,10 @@ function configurar(){
 }
 function actualizarTodo(){ var r = resumenes_(sociedades_(), true); Object.keys(r).forEach(function(k){ Logger.log(k + ': ' + (r[k].error || r[k].aviso || 'bien, ' + JSON.stringify(r[k].datos).length + ' caracteres')); }); }
 function probar(){ var p = pedir_(sociedades_()); Object.keys(p).forEach(function(k){ var x = p[k]; Logger.log(k + ': ' + (x.error || ('días: ' + Object.keys(x.datos.dias || x.datos.diario || {}).length))); }); }
+/** Prueba lo que recibe la página (como administrador), dos veces: la segunda sale de la caché. */
+function probarPagina(){
+  for (var i = 0; i < 2; i++){
+    var t = Date.now(), r = datos_({ nombre: 'Prueba', soc: ['*'], admin: true }, false);
+    Logger.log('Vuelta ' + (i + 1) + ' (' + (Date.now() - t) + ' ms): ' + r.sociedades.map(function(s){ return s.id + (s.error ? ' ERROR ' + s.error : ' ' + JSON.stringify(s.datos).length + ' car.'); }).join(' · '));
+  }
+}
