@@ -2,7 +2,8 @@
    El script «Portal del grupo» (cuenta direccion.lanegratomasa@gmail.com) pide aquí las ventas de cada día.
    Se identifica con su «identity token» de Google: no hay claves que copiar. Solo contesta a las cuentas de GRUPO_CUENTA
    (propiedad de la secuencia de comandos; si no existe, la cuenta de arriba).
-   Devuelve, por día: ventas con IVA (v), ventas por centro (c) y, si los hay, comensales (com) y tickets (tk). */
+   Devuelve, por día: ventas con IVA (v), ventas por centro (c) y, si los hay, comensales (com), ventas de los centros
+   con comensales (comV, para el ticket por comensal) y tickets (tk). */
 var GRUPO_ = { cuenta: 'direccion.lanegratomasa@gmail.com' };
 
 function grupoCuenta_(idToken){
@@ -28,7 +29,10 @@ function grupoResumen_(d){
       (x.filas || []).forEach(function(r){ for (var i = 0; i < n; i++){ var imp = +r[2 + 2 * i] || 0; tot += imp; c[cen[i]] = (c[cen[i]] || 0) + imp; } });
       Object.keys(c).forEach(function(k){ c[k] = Math.round(c[k] * 100) / 100; });
       var o = { v: Math.round(tot * 100) / 100, c: c };
-      if (x.comensales != null) o.com = +x.comensales || 0;
+      if (x.comensales != null){   // número o lista por centro (mismo orden que centros)
+        if (Array.isArray(x.comensales)){ var cc = 0, cv = 0; x.comensales.forEach(function(n, i){ n = +n || 0; cc += n; if (n > 0) cv += c[cen[i]] || 0; }); o.com = cc; o.comV = Math.round(cv * 100) / 100; }
+        else { o.com = +x.comensales || 0; o.comV = o.v; }
+      }
       if (x.tickets != null) o.tk = +x.tickets || 0;
       dias[f] = o;
     });
