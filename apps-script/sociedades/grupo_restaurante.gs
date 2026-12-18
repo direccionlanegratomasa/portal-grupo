@@ -39,3 +39,13 @@ function grupoResumen_(d){
   });
   return { ok: true, dias: dias, generado: new Date().toISOString() };
 }
+
+/* ---------- Gastos del mes desde Yurest (solo si este script tiene la conexión: yurest_servicios + yurest_gastos) ---------- */
+/** A mano: enseña en el registro los grupos de gastos generales, compras y personal de un mes (solo importes). */
+function grupoGastosMuestra(){
+  var r = gastosLeer_({ mes: '2026-11' });
+  Logger.log('Ventas Yurest %s · compras %s · generales %s · personal %s · ebitda Yurest %s', r.ventasYurest.amount, r.compras.amount, r.generales.amount, r.personal.amount, r.ebitda.amount);
+  Logger.log('GENERALES: ' + r.detalle.generales.map(function(x){ return x.n + '=' + Math.round(x.amount); }).join(' | '));
+  Logger.log('COMPRAS: ' + r.detalle.compras.slice(0, 15).map(function(x){ return x.n + '=' + Math.round(x.amount); }).join(' | '));
+  Logger.log('PERSONAL (departamentos): ' + r.detalle.personal.map(function(x){ return x.n + '=' + Math.round(x.amount); }).join(' | '));
+}
