@@ -9,7 +9,8 @@
    Cada sociedad sigue con su panel y su script: el portal solo lee su resumen. Las sociedades no se suman entre sí.
 
    Propiedades de la secuencia de comandos (las crea configurar):
-     PG_USUARIOS   → { "jorge": { nombre, sal, huella, soc: ["*"] o ids, admin } }
+     PG_USUARIOS   → { "jorge": { nombre, sal, huella, soc: ["*"] o ids, admin, part: { negra: 33.33, ... } } }
+                     (part = % de participación del usuario en cada sociedad, para su cuadro de beneficio)
      PG_SOCIEDADES → (opcional) lista de sociedades en JSON; si no está, se usa SOCIEDADES de abajo
      PG_SESIONES   → sesiones abiertas
 
@@ -107,7 +108,7 @@ function cambiarClave_(u, d){
 function listaUsuarios_(){
   var U = usuarios_();
   return { ok: true, sociedades: sociedades_().map(function(s){ return { id: s.id, nombre: s.nombre, empresa: s.empresa }; }),
-    usuarios: Object.keys(U).sort().map(function(k){ return { id: k, nombre: U[k].nombre, soc: U[k].soc, admin: !!U[k].admin }; }) };
+    usuarios: Object.keys(U).sort().map(function(k){ return { id: k, nombre: U[k].nombre, soc: U[k].soc, admin: !!U[k].admin, part: U[k].part || {} }; }) };
 }
 function usuarioGuardar_(d){
   var nombre = String(d.nombre || '').trim(); if (!nombre || nombre.length > 40) throw falla_('Escribe el nombre.');
@@ -117,6 +118,10 @@ function usuarioGuardar_(d){
   if (!x){ validarClave_(d.clave); x = U[k] = { nombre: nombre }; }
   if (d.clave){ validarClave_(d.clave); x.sal = salNueva_(); x.huella = huella_(d.clave, x.sal, PG.vueltas); cerrarSesionesDe_(k); }
   x.nombre = nombre; x.soc = soc; x.admin = !!d.admin;
+  if (d.part && typeof d.part === 'object'){
+    var part = {}; Object.keys(d.part).forEach(function(i){ var v = Number(String(d.part[i]).replace(',', '.')); if (ids.indexOf(i) >= 0 && isFinite(v) && v > 0){ if (v > 100) throw falla_('La participación no puede pasar del 100 %.'); part[i] = Math.round(v * 100) / 100; } });
+    x.part = part;
+  }
   if (!Object.keys(U).some(function(i){ return U[i].admin; })) throw falla_('Tiene que quedar al menos un administrador.');
   guardarUsuarios_(U);
   return listaUsuarios_();
@@ -173,7 +178,7 @@ function resumenes_(lista, recargar){
 }
 function datos_(u, recargar){
   var lista = permitidas_(u), R = resumenes_(lista, recargar && u.admin);
-  return { ok: true, usuario: u.nombre, admin: !!u.admin, sociedades: lista.map(function(s){
+  return { ok: true, usuario: u.nombre, admin: !!u.admin, part: u.part || {}, sociedades: lista.map(function(s){
     var r = R[s.id] || {};
     return { id: s.id, nombre: s.nombre, empresa: s.empresa, tipo: s.tipo, color: s.color, tinta: s.tinta, panel: s.panel, datos: r.datos || null, actualizado: r.actualizado || '', aviso: r.aviso || '', error: r.error || '' };
   }) };

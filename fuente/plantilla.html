@@ -75,7 +75,7 @@ var MES3 = ['ene','feb','mar','abr','may','jun','jul','ago','sep','oct','nov','d
 var DIAS = ['domingo','lunes','martes','miércoles','jueves','viernes','sábado'];
 var SES = 'grupo_sesion_v1';
 var CENTROS_COL = ['#1E2328', '#D4A63A', '#8A8476', '#E9E4D8', '#5E5A52'];
-var S = { soc: [], usuario: '', admin: false, vista: 'resumen', res: { modo: 'mes', anio: 0, mes: 0, dia: '', desde: '', hasta: '' }, evo: { anio: 0 }, usr: null };
+var S = { soc: [], usuario: '', admin: false, part: {}, pyg: { modo: 'mes', anio: 0, mes: 0 }, vista: 'resumen', res: { modo: 'mes', anio: 0, mes: 0, dia: '', desde: '', hasta: '' }, evo: { anio: 0 }, usr: null };
 
 function $(id){ return document.getElementById(id); }
 function esc(s){ return String(s == null ? '' : s).replace(/[&<>"']/g, function(c){ return { '&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;' }[c]; }); }
@@ -133,7 +133,8 @@ function pintarAcceso(msg){
   $('f-usr').focus();
 }
 function entrar(j){
-  S.soc = j.sociedades.map(preparar); S.usuario = j.usuario; S.admin = !!j.admin;
+  S.soc = j.sociedades.map(preparar); S.usuario = j.usuario; S.admin = !!j.admin; S.part = j.part || {};
+  if (!S.pyg.anio){ var pm = mesesConCostes(); var def = sumMes(hoy().slice(0, 7), -1); var e = pm.indexOf(def) >= 0 ? def : pm[pm.length - 1] || def; S.pyg.anio = +e.slice(0, 4); S.pyg.mes = +e.slice(5, 7) - 1; }
   var lim = limites(), ult = ultimoDato();
   if (!S.res.anio){ S.res.anio = +ult.slice(0, 4); S.res.mes = +ult.slice(5, 7) - 1; S.res.dia = ult; S.res.hasta = ult; S.res.desde = sumD(ult, -6) < lim[0] ? lim[0] : sumD(ult, -6); S.evo.anio = S.res.anio; }
   $('cab-txt').innerHTML = '<b>Panel del grupo</b><small>Hola, ' + esc(S.usuario) + ' · ' + S.soc.length + ' sociedad' + (S.soc.length === 1 ? '' : 'es') + ' · <button class="enlace" id="b-salir" type="button">Salir</button></small>';
@@ -151,7 +152,7 @@ function preparar(s){
     Object.keys(D.diario || {}).forEach(function(f){ var z = D.diario[f]; o.dias[f] = { v: z.ing, oc: z.oc, pax: z.pax }; });
     o.ultimo = D.informe;
   } else {
-    o.dias = D.dias || {};
+    o.dias = D.dias || {}; o.costes = D.gastos || null; o.avisoCostes = D.avisoGastos || '';
     var ks = Object.keys(o.dias).filter(function(f){ return o.dias[f].v > 0; }).sort(); o.ultimo = ks[ks.length - 1] || '';
   }
   var todos = Object.keys(o.dias).sort(); o.primero = todos[0] || '';
@@ -208,7 +209,7 @@ function gastosApto(s, m0, m1, y, d0, d1){
 }
 
 /* ---------- Pestañas ---------- */
-function tabs(){ var t = [['resumen','Resumen'],['evolucion','Evolución']]; if (S.admin) t.push(['usuarios','Usuarios']); t.push(['cuenta','Mi cuenta']); return t; }
+function tabs(){ var t = [['resumen','Resumen'],['evolucion','Evolución'],['resultados','Cuenta de resultados']]; if (Object.keys(S.part || {}).length || S.admin) t.push(['beneficio','Mi beneficio']); if (S.admin) t.push(['usuarios','Usuarios']); t.push(['cuenta','Mi cuenta']); return t; }
 function pintarTabs(){
   $('tabs').classList.remove('oculto');
   $('tabs-in').innerHTML = tabs().map(function(t){ return '<button class="tab" role="tab" data-tab="' + t[0] + '" aria-selected="' + (S.vista === t[0]) + '">' + t[1] + '</button>'; }).join('');
@@ -220,7 +221,7 @@ document.addEventListener('click', function(ev){
 document.addEventListener('change', function(ev){ var t = ev.target; if (t.dataset && t.dataset.f) cambiar(t.dataset.f, t.value); });
 function pintar(){
   var v = S.vista, h = '';
-  try { h = v === 'resumen' ? vResumen() : v === 'evolucion' ? vEvolucion() : v === 'usuarios' ? vUsuarios() : vCuenta(); }
+  try { h = v === 'resumen' ? vResumen() : v === 'evolucion' ? vEvolucion() : v === 'resultados' ? vResultados() : v === 'beneficio' ? vBeneficio() : v === 'usuarios' ? vUsuarios() : vCuenta(); }
   catch (e){ h = '<div class="aviso err">No se ha podido pintar esta pestaña: ' + esc(e.message) + '</div>'; }
   $('pag').innerHTML = h;
   if (v === 'usuarios' && !S.usr) cargarUsuarios();
@@ -312,6 +313,105 @@ function vEvolucion(){
   return h;
 }
 
+/* ---------- Cuenta de resultados (por meses) ----------
+   Restaurantes: ventas netas = ventas de caja (Ágora, IVA incl.) ÷ 1,10; costes de Yurest: compras (albaranes), personal (coste
+   empresa) y gastos generales. Debajo del EBITDA: anticipos de beneficio a socios (Glamour-Gems y Probigasa en La Negra),
+   impuestos y tasas, e inversiones. Apartamentos: base sin IVA de Avirato; costes de la contabilidad de Monte Segade. */
+function mk(y, m){ return y + '-' + ('0' + (m + 1)).slice(-2); }
+function sumMes(k, n){ var y = +k.slice(0, 4), m = +k.slice(5, 7) - 1 + n; y += Math.floor(m / 12); m = ((m % 12) + 12) % 12; return mk(y, m); }
+function mesesCostes(s){
+  if (s.tipo === 'apartamentos'){ var G = s.gastos; if (!G || !G.meses) return []; var u = G.ultimoAsiento ? G.ultimoAsiento.slice(0, 7) : ''; return Object.keys(G.meses).map(function(m){ return mk(G.anio, +m - 1); }).filter(function(k){ return !u || k <= u; }).sort(); }
+  return s.costes ? Object.keys(s.costes).sort() : [];
+}
+function mesesConCostes(){ var o = {}; S.soc.forEach(function(s){ mesesCostes(s).forEach(function(k){ o[k] = 1; }); }); return Object.keys(o).sort(); }
+function pygMes(s, k){
+  var y = +k.slice(0, 4), m = +k.slice(5, 7) - 1, o = null, hoyM = hoy().slice(0, 7);
+  if (mesesCostes(s).indexOf(k) < 0) return null;
+  if (s.tipo === 'apartamentos'){
+    var x = (s.mensual[String(y)] || [])[m]; if (!x) return null;
+    var G = s.gastos, gr = G.grupos || {}, tot = G.meses[String(m + 1)] || 0, g = function(n){ return (gr[n] || {})[String(m + 1)] || 0; };
+    var det = Object.keys(gr).filter(function(n){ return n !== 'Personal' && n !== 'Compras y aprovisionamientos'; }).map(function(n){ return { n: n, v: g(n) }; }).filter(function(d){ return d.v; }).sort(function(a, b){ return b.v - a.v; });
+    o = { iva: x.ingr || 0, netas: x.base || 0, compras: g('Compras y aprovisionamientos'), personal: g('Personal'), explot: tot - g('Compras y aprovisionamientos') - g('Personal'), det: det, anticipos: 0, impuestos: 0, inversiones: 0 };
+  } else {
+    var C = s.costes[k], iva = ventasMes(s, y, m) || 0;
+    var fam = (C.detalle && C.detalle.generales || []).map(function(d){ return { n: d.n, v: d.v }; });
+    (C.detalle && C.detalle.anticipos || []).forEach(function(a){ var f = fam.filter(function(d){ return d.n === a.f; })[0]; if (f) f.v -= a.v; });
+    fam = fam.filter(function(d){ return !/impuest|tasas|tributo|inversi/i.test(d.n) && Math.abs(d.v) > 0.5; }).sort(function(a, b){ return b.v - a.v; });
+    o = { iva: iva, netas: iva / 1.1, compras: C.compras, personal: C.personal, explot: C.generales - C.anticipos - C.impuestos - C.inversiones, det: fam, anticipos: C.anticipos, impuestos: C.impuestos, inversiones: C.inversiones, detAnt: C.detalle && C.detalle.anticipos || [] };
+  }
+  o.ebitda = o.netas - o.compras - o.personal - o.explot; o.resultado = o.ebitda - o.anticipos - o.impuestos - o.inversiones; o.enCurso = k >= hoyM; o.meses = [k];
+  return o;
+}
+function sumarPyg(a, b){
+  if (!a) return b; if (!b) return a;
+  var o = {}; ['iva','netas','compras','personal','explot','anticipos','impuestos','inversiones','ebitda','resultado'].forEach(function(f){ o[f] = (a[f] || 0) + (b[f] || 0); });
+  var det = {}; a.det.concat(b.det).forEach(function(d){ det[d.n] = (det[d.n] || 0) + d.v; });
+  o.det = Object.keys(det).map(function(n){ return { n: n, v: det[n] }; }).sort(function(x, y){ return y.v - x.v; });
+  var da = {}; (a.detAnt || []).concat(b.detAnt || []).forEach(function(d){ da[d.n] = (da[d.n] || 0) + d.v; }); o.detAnt = Object.keys(da).map(function(n){ return { n: n, v: da[n] }; });
+  o.enCurso = a.enCurso || b.enCurso; o.meses = a.meses.concat(b.meses); return o;
+}
+function pygPeriodo(s){
+  var P = S.pyg;
+  if (P.modo === 'mes') return pygMes(s, mk(P.anio, P.mes));
+  var r = null; for (var m = 0; m < 12; m++) r = sumarPyg(r, pygMes(s, mk(P.anio, m))); return r;
+}
+function etPyg(){ var P = S.pyg; return P.modo === 'mes' ? MESES[P.mes] + ' de ' + P.anio : 'año ' + P.anio + ' (meses con costes)'; }
+function selPyg(){
+  var P = S.pyg, ms = mesesConCostes(), ys = []; ms.forEach(function(k){ var y = +k.slice(0, 4); if (ys.indexOf(y) < 0) ys.push(y); });
+  var h = '<div class="periodo"><div class="fila centro"><div class="seg" role="group" aria-label="Periodo">' + [['mes','Mes'],['anio','Año']].map(function(m){ return '<button data-act="pyg-modo" data-v="' + m[0] + '" aria-pressed="' + (P.modo === m[0]) + '">' + m[1] + '</button>'; }).join('') + '</div></div><div class="fila nav">';
+  if (P.modo === 'mes') h += '<select class="sel" data-f="pyg-mes" aria-label="Mes">' + ms.slice().reverse().map(function(k){ return '<option value="' + k + '"' + (k === mk(P.anio, P.mes) ? ' selected' : '') + '>' + mayus(MESES[+k.slice(5, 7) - 1]) + ' ' + k.slice(0, 4) + (k >= hoy().slice(0, 7) ? ' (en curso)' : '') + '</option>'; }).join('') + '</select>';
+  else h += '<select class="sel" data-f="pyg-anio" aria-label="Año">' + ys.reverse().map(function(y){ return '<option' + (y === P.anio ? ' selected' : '') + '>' + y + '</option>'; }).join('') + '</select>';
+  return h + '</div></div>';
+}
+function celda(v, base, fuerte){ return '<td' + (fuerte ? ' style="font-weight:700"' : '') + '>' + eur(v) + (base ? '<br><small style="color:var(--suave)">' + pct(v / base * 100) + '</small>' : '') + '</td>'; }
+function vResultados(){
+  var h = selPyg(), C = S.soc.map(function(s){ return { s: s, p: pygPeriodo(s) }; });
+  h += '<div class="bloque-cab" style="border-top:4px solid var(--tinta);padding-top:14px"><h2>Cuenta de resultados · ' + esc(etPyg()) + '</h2></div>';
+  var filas = [['Ventas (IVA incluido)', 'iva', 0], ['Ventas netas (sin IVA)', 'netas', 1], ['Compras / coste de producto', 'compras', 0], ['Personal', 'personal', 0], ['Gastos generales de explotación', 'explot', 0], ['EBITDA', 'ebitda', 2], ['Anticipos de beneficio a socios', 'anticipos', 0], ['Impuestos y tasas', 'impuestos', 0], ['Inversiones', 'inversiones', 0], ['Resultado tras inversiones', 'resultado', 1]];
+  h += '<div class="tabla-env"><table class="tabla"><thead><tr><th></th>' + C.map(function(x){ return '<th><span class="punto" style="--c:' + x.s.color + '"></span>' + esc(x.s.nombre) + '</th>'; }).join('') + '</tr></thead><tbody>' +
+    filas.map(function(f){ return '<tr' + (f[2] === 2 ? ' class="tot"' : '') + '><td' + (f[2] ? ' style="font-weight:700"' : '') + '>' + f[0] + '</td>' + C.map(function(x){ if (!x.p) return '<td>—</td>'; return f[1] === 'iva' ? '<td>' + eur(x.p.iva) + '</td>' : celda(f[1] === 'netas' ? x.p.netas : x.p[f[1]], f[1] === 'netas' ? 0 : x.p.netas, f[2]); }).join('') + '</tr>'; }).join('') +
+    '</tbody></table></div>';
+  var avisos = [];
+  C.forEach(function(x){
+    if (!x.p) avisos.push(x.s.nombre + ': ' + (x.s.avisoCostes ? x.s.avisoCostes : 'sin costes de este periodo') + '.');
+    else if (x.p.enCurso) avisos.push(x.s.nombre + ': el mes en curso lleva solo los costes registrados hasta hoy; el EBITDA saldrá más alto de lo real hasta que se cierre.');
+  });
+  if (avisos.length) h += '<div class="aviso warn">' + avisos.map(esc).join('<br>') + '</div>';
+  // detalle
+  h += '<section class="bloque" style="margin-top:26px"><h2>Detalle de los gastos de explotación</h2>' + C.filter(function(x){ return x.p; }).map(function(x){
+    return '<details class="usr"><summary><span class="punto" style="--c:' + x.s.color + '"></span><b>' + esc(x.s.nombre) + '</b> · ' + eur(x.p.explot) + '</summary><table class="tabla" style="margin-top:10px"><tbody>' +
+      x.p.det.map(function(d){ return '<tr><td>' + esc(d.n) + '</td><td>' + eur(d.v) + '</td><td>' + pct(d.v / x.p.netas * 100) + '</td></tr>'; }).join('') + '</tbody></table>' +
+      (x.p.detAnt && x.p.detAnt.length ? '<p class="nota-pie">Fuera de los gastos de explotación (debajo del EBITDA), anticipos de beneficio a socios: ' + x.p.detAnt.map(function(d){ return esc(d.n) + ' ' + eur(d.v); }).join(' · ') + '.</p>' : '') + '</details>';
+  }).join('') + '</section>';
+  h += '<p class="nota-pie">EBITDA = ventas netas − compras − personal − gastos generales de explotación (incluye alquileres, suministros, contratos, artistas y royalty). Restaurantes: ventas de caja ÷ 1,10 y costes de Yurest. Apartamentos: base sin IVA de Avirato y contabilidad de «Apartamentos Conde de Miranda». Cada sociedad por separado.</p>';
+  return h;
+}
+
+/* ---------- Mi beneficio (participación del socio) ---------- */
+function vBeneficio(){
+  var part = S.part || {}, ids = Object.keys(part), h = selPyg();
+  if (!ids.length) return h + '<div class="aviso info">Todavía no tienes participaciones puestas. ' + (S.admin ? 'Ponlas en la pestaña «Usuarios».' : 'Díselo a Jorge.') + '</div>';
+  var C = S.soc.filter(function(s){ return part[s.id]; }).map(function(s){ var p = pygPeriodo(s); return { s: s, p: p, pc: part[s.id], at: p ? p.ebitda * part[s.id] / 100 : null }; });
+  var tot = 0, faltan = []; C.forEach(function(x){ if (x.at != null) tot += x.at; else faltan.push(x.s.nombre); });
+  var cifra = eur(tot), enCurso = C.some(function(x){ return x.p && x.p.enCurso; });
+  h += '<section class="ticket" style="--n:' + cifra.length + '"><p class="et">Tu EBITDA · según tu participación</p><p class="sub">' + esc(mayus(etPyg())) + '</p><p class="cifra">' + cifra + '</p>' +
+    '<div class="var"><span>Suma de tu parte del EBITDA de cada sociedad' + (faltan.length ? ' · sin ' + esc(faltan.join(' ni ')) + ' (sin costes de este periodo)' : '') + '</span></div><div class="datos">' +
+    C.map(function(x){ return '<div class="dato"><small>' + esc(x.s.nombre) + ' · ' + fmtN(x.pc, 2) + ' %</small><b>' + (x.at != null ? eur(x.at) : '—') + '</b><div class="d igual">' + (x.p ? 'EBITDA de la sociedad ' + eur(x.p.ebitda) : 'sin costes') + '</div></div>'; }).join('') +
+    '</div>' + (enCurso ? '<p class="nota">Mes en curso: los costes no están completos todavía.</p>' : '') + '</section>';
+  // mes a mes del año
+  var y = S.pyg.anio, filas = '', totales = C.map(function(){ return 0; }), tt = 0;
+  for (var m = 0; m < 12; m++){
+    var k = mk(y, m), fila = C.map(function(x){ var p = pygMes(x.s, k); return p ? p.ebitda * x.pc / 100 : null; });
+    if (fila.every(function(v){ return v == null; })) continue;
+    var st = 0; fila.forEach(function(v, i){ if (v != null){ st += v; totales[i] += v; } }); tt += st;
+    filas += '<tr><td>' + mayus(MESES[m]) + (k >= hoy().slice(0, 7) ? ' <small>(en curso)</small>' : '') + '</td>' + fila.map(function(v){ return '<td class="' + (v == null ? '' : v >= 0 ? 'sube' : 'baja') + '">' + (v == null ? '—' : eur(v)) + '</td>'; }).join('') + '<td style="font-weight:700">' + eur(st) + '</td></tr>';
+  }
+  h += '<section class="bloque"><h2>Tu parte del EBITDA mes a mes · ' + y + '</h2><div class="tabla-env"><table class="tabla"><thead><tr><th>Mes</th>' + C.map(function(x){ return '<th><span class="punto" style="--c:' + x.s.color + '"></span>' + esc(x.s.nombre) + ' (' + fmtN(x.pc, 2) + ' %)</th>'; }).join('') + '<th>Tu total</th></tr></thead><tbody>' + (filas || '<tr><td colspan="9">Sin meses con costes este año.</td></tr>') +
+    '<tr class="tot"><td>Total ' + y + '</td>' + totales.map(function(v){ return '<td>' + eur(v) + '</td>'; }).join('') + '<td>' + eur(tt) + '</td></tr></tbody></table></div>' +
+    '<p class="nota-pie">Tu parte = EBITDA de cada sociedad × tu porcentaje. Es beneficio antes de impuestos, amortizaciones e inversiones, no dinero repartido: el reparto real depende de lo que acuerde cada sociedad. Los anticipos de beneficio que ya cobran algunos socios en La Negra (Glamour-Gems, Probigasa) van debajo del EBITDA y no se descuentan aquí. Sociedades sin costes en un mes salen con «—».</p></section>';
+  return h;
+}
+
 /* ---------- Usuarios (administrador) ---------- */
 async function cargarUsuarios(){ try { S.usr = await api('usuarios', { token: token() }); repintar(); } catch (e){ S.usr = { error: e.message }; repintar(); } }
 function checksSoc(pref, sel){
@@ -319,19 +419,22 @@ function checksSoc(pref, sel){
   return '<div class="checks"><label><input type="checkbox" name="' + pref + '" value="*"' + (todas ? ' checked' : '') + '> Todas (también las que se añadan)</label>' +
     S.usr.sociedades.map(function(s){ return '<label><input type="checkbox" name="' + pref + '" value="' + s.id + '"' + (todas || sel.indexOf(s.id) >= 0 ? ' checked' : '') + '> ' + esc(s.nombre) + '</label>'; }).join('') + '</div>';
 }
+function partes(p){
+  return '<div style="margin:4px 0 12px"><b style="font-size:14px">Participación (%) para su cuadro de beneficio</b><div class="checks">' + S.usr.sociedades.map(function(s){ return '<label>' + esc(s.nombre) + ' <input class="campo" style="width:96px;min-height:36px;padding:5px 8px" inputmode="decimal" name="part" data-soc="' + s.id + '" value="' + (p[s.id] != null ? String(p[s.id]).replace('.', ',') : '') + '" placeholder="0"></label>'; }).join('') + '</div></div>';
+}
 function vUsuarios(){
   if (!S.usr) return '<div class="carga"><b>Cargando usuarios…</b></div>';
   if (S.usr.error) return '<div class="aviso err">' + esc(S.usr.error) + '</div>';
   var h = '<section class="bloque"><h2>Usuarios</h2><p class="sub-txt">Cada usuario ve solo las sociedades marcadas. Las contraseñas no se guardan: solo una huella.</p><div id="u-msg"></div>';
   h += S.usr.usuarios.map(function(u){
     return '<form class="usr" data-u="' + esc(u.id) + '"><h3>' + esc(u.nombre) + (u.admin ? ' · administrador' : '') + '</h3>' + checksSoc('soc', u.soc) +
-      '<div class="checks"><label><input type="checkbox" name="admin"' + (u.admin ? ' checked' : '') + '> Administrador (gestiona usuarios)</label></div>' +
+      '<div class="checks"><label><input type="checkbox" name="admin"' + (u.admin ? ' checked' : '') + '> Administrador (gestiona usuarios)</label></div>' + partes(u.part || {}) +
       '<label>Nueva contraseña (déjala vacía para no cambiarla)</label><input class="campo" type="password" name="clave" autocomplete="new-password" minlength="8">' +
       '<div class="fila-btn"><button class="btn peq" type="button" data-act="u-guardar" data-v="' + esc(u.id) + '">Guardar</button>' +
       (u.nombre !== S.usuario ? '<button class="btn peligro peq" type="button" data-act="u-borrar" data-v="' + esc(u.id) + '">Quitar acceso</button>' : '') + '</div></form>';
   }).join('');
   h += '<form class="usr" data-u="" style="border-style:dashed"><h3>Nuevo usuario</h3><label>Nombre</label><input class="campo" name="nombre" autocomplete="off" maxlength="40">' + checksSoc('soc', []) +
-    '<div class="checks"><label><input type="checkbox" name="admin"> Administrador</label></div><label>Contraseña (mínimo 8 caracteres)</label><input class="campo" type="password" name="clave" autocomplete="new-password" minlength="8">' +
+    '<div class="checks"><label><input type="checkbox" name="admin"> Administrador</label></div>' + partes({}) + '<label>Contraseña (mínimo 8 caracteres)</label><input class="campo" type="password" name="clave" autocomplete="new-password" minlength="8">' +
     '<button class="btn peq" type="button" data-act="u-guardar" data-v="">Crear usuario</button></form></section>';
   return h;
 }
@@ -339,7 +442,8 @@ async function guardarUsuario(id, btn){
   var f = btn.closest('form'), soc = [].slice.call(f.querySelectorAll('input[name=soc]:checked')).map(function(i){ return i.value; });
   if (soc.indexOf('*') >= 0) soc = ['*'];
   var u = id ? S.usr.usuarios.filter(function(x){ return x.id === id; })[0] : null;
-  var d = { token: token(), nombre: u ? u.nombre : f.querySelector('[name=nombre]').value, soc: soc, admin: f.querySelector('[name=admin]').checked, clave: f.querySelector('[name=clave]').value };
+  var part = {}; [].slice.call(f.querySelectorAll('input[name=part]')).forEach(function(i){ if (i.value.trim()) part[i.dataset.soc] = i.value.trim(); });
+  var d = { token: token(), nombre: u ? u.nombre : f.querySelector('[name=nombre]').value, soc: soc, admin: f.querySelector('[name=admin]').checked, clave: f.querySelector('[name=clave]').value, part: part };
   btn.disabled = true;
   try { S.usr = await api('usuarioGuardar', d); repintar(); $('u-msg').innerHTML = '<div class="aviso ok">Guardado.</div>'; }
   catch (e){ btn.disabled = false; $('u-msg').innerHTML = '<div class="aviso err">' + esc(e.message) + '</div>'; window.scrollTo(0, 0); }
@@ -366,6 +470,7 @@ function actuar(act, v, el){
     else if (r.modo === 'mes'){ var m = r.mes - (+v) * -1; var y = r.anio; if (m < 0){ m = 11; y--; } if (m > 11){ m = 0; y++; } r.mes = m; r.anio = y; }
     else if (r.modo === 'anio'){ r.anio += +v; }
   }
+  else if (act === 'pyg-modo'){ S.pyg.modo = v; }
   else if (act === 'recargar'){ cargar(true); return; }
   else if (act === 'u-guardar'){ guardarUsuario(v, el); return; }
   else if (act === 'u-borrar'){ borrarUsuario(v, el); return; }
@@ -381,6 +486,8 @@ function cambiar(f, v){
   if (f === 'res-mes'){ var p = v.split('-'); r.anio = +p[0]; r.mes = +p[1]; }
   else if (f === 'res-anio'){ r.anio = +v; }
   else if (f === 'evo-anio'){ S.evo.anio = +v; }
+  else if (f === 'pyg-mes'){ S.pyg.anio = +v.slice(0, 4); S.pyg.mes = +v.slice(5, 7) - 1; }
+  else if (f === 'pyg-anio'){ S.pyg.anio = +v; }
   else if (f === 'res-dia' || f === 'res-desde' || f === 'res-hasta'){ if (!/^\d{4}-\d{2}-\d{2}$/.test(v)) return; v = v < lim[0] ? lim[0] : v > lim[1] ? lim[1] : v; r[f.slice(4)] = v; }
   else return;
   repintar();
