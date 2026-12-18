@@ -152,7 +152,7 @@ function preparar(s){
     Object.keys(D.diario || {}).forEach(function(f){ var z = D.diario[f]; o.dias[f] = { v: z.ing, oc: z.oc, pax: z.pax }; });
     o.ultimo = D.informe;
   } else {
-    o.dias = D.dias || {}; o.costes = D.gastos || null; o.avisoCostes = D.avisoGastos || '';
+    o.dias = D.dias || {}; o.costes = D.gastos || null; o.avisoCostes = D.avisoGastos || ''; o.fuenteCostes = D.fuenteCostes || null;
     var ks = Object.keys(o.dias).filter(function(f){ return o.dias[f].v > 0; }).sort(); o.ultimo = ks[ks.length - 1] || '';
   }
   var todos = Object.keys(o.dias).sort(); o.primero = todos[0] || '';
@@ -337,14 +337,14 @@ function pygMes(s, k){
     var fam = (C.detalle && C.detalle.generales || []).map(function(d){ return { n: d.n, v: d.v }; });
     (C.detalle && C.detalle.anticipos || []).forEach(function(a){ var f = fam.filter(function(d){ return d.n === a.f; })[0]; if (f) f.v -= a.v; });
     fam = fam.filter(function(d){ return !/impuest|tasas|tributo|inversi/i.test(d.n) && Math.abs(d.v) > 0.5; }).sort(function(a, b){ return b.v - a.v; });
-    o = { iva: iva, netas: iva / 1.1, compras: C.compras, personal: C.personal, explot: C.generales - C.anticipos - C.impuestos - C.inversiones, det: fam, anticipos: C.anticipos, impuestos: C.impuestos, inversiones: C.inversiones, detAnt: C.detalle && C.detalle.anticipos || [] };
+    o = { iva: iva, netas: iva / 1.1, compras: C.compras, personal: C.personal, explot: C.generales - C.anticipos - C.impuestos - C.inversiones, det: fam, anticipos: C.anticipos, impuestos: C.impuestos, inversiones: C.inversiones, detAnt: C.detalle && C.detalle.anticipos || [], financieros: C.financieros || 0 };
   }
-  o.ebitda = o.netas - o.compras - o.personal - o.explot; o.resultado = o.ebitda - o.anticipos - o.impuestos - o.inversiones; o.enCurso = k >= hoyM; o.meses = [k];
+  o.financieros = o.financieros || 0; o.ebitda = o.netas - o.compras - o.personal - o.explot; o.resultado = o.ebitda - o.anticipos - o.impuestos - o.inversiones - o.financieros; o.enCurso = k >= hoyM; o.meses = [k];
   return o;
 }
 function sumarPyg(a, b){
   if (!a) return b; if (!b) return a;
-  var o = {}; ['iva','netas','compras','personal','explot','anticipos','impuestos','inversiones','ebitda','resultado'].forEach(function(f){ o[f] = (a[f] || 0) + (b[f] || 0); });
+  var o = {}; ['iva','netas','compras','personal','explot','anticipos','impuestos','inversiones','financieros','ebitda','resultado'].forEach(function(f){ o[f] = (a[f] || 0) + (b[f] || 0); });
   var det = {}; a.det.concat(b.det).forEach(function(d){ det[d.n] = (det[d.n] || 0) + d.v; });
   o.det = Object.keys(det).map(function(n){ return { n: n, v: det[n] }; }).sort(function(x, y){ return y.v - x.v; });
   var da = {}; (a.detAnt || []).concat(b.detAnt || []).forEach(function(d){ da[d.n] = (da[d.n] || 0) + d.v; }); o.detAnt = Object.keys(da).map(function(n){ return { n: n, v: da[n] }; });
@@ -367,7 +367,7 @@ function celda(v, base, fuerte){ return '<td' + (fuerte ? ' style="font-weight:7
 function vResultados(){
   var h = selPyg(), C = S.soc.map(function(s){ return { s: s, p: pygPeriodo(s) }; });
   h += '<div class="bloque-cab" style="border-top:4px solid var(--tinta);padding-top:14px"><h2>Cuenta de resultados · ' + esc(etPyg()) + '</h2></div>';
-  var filas = [['Ventas (IVA incluido)', 'iva', 0], ['Ventas netas (sin IVA)', 'netas', 1], ['Compras / coste de producto', 'compras', 0], ['Personal', 'personal', 0], ['Gastos generales de explotación', 'explot', 0], ['EBITDA', 'ebitda', 2], ['Anticipos de beneficio a socios', 'anticipos', 0], ['Impuestos y tasas', 'impuestos', 0], ['Inversiones', 'inversiones', 0], ['Resultado tras inversiones', 'resultado', 1]];
+  var filas = [['Ventas (IVA incluido)', 'iva', 0], ['Ventas netas (sin IVA)', 'netas', 1], ['Compras / coste de producto', 'compras', 0], ['Personal', 'personal', 0], ['Gastos generales de explotación', 'explot', 0], ['EBITDA', 'ebitda', 2], ['Anticipos de beneficio a socios', 'anticipos', 0], ['Impuestos y tasas', 'impuestos', 0], ['Inversiones', 'inversiones', 0], ['Financieros y extraordinarios', 'financieros', 0], ['Resultado tras inversiones', 'resultado', 1]];
   h += '<div class="tabla-env"><table class="tabla"><thead><tr><th></th>' + C.map(function(x){ return '<th><span class="punto" style="--c:' + x.s.color + '"></span>' + esc(x.s.nombre) + '</th>'; }).join('') + '</tr></thead><tbody>' +
     filas.map(function(f){ return '<tr' + (f[2] === 2 ? ' class="tot"' : '') + '><td' + (f[2] ? ' style="font-weight:700"' : '') + '>' + f[0] + '</td>' + C.map(function(x){ if (!x.p) return '<td>—</td>'; return f[1] === 'iva' ? '<td>' + eur(x.p.iva) + '</td>' : celda(f[1] === 'netas' ? x.p.netas : x.p[f[1]], f[1] === 'netas' ? 0 : x.p.netas, f[2]); }).join('') + '</tr>'; }).join('') +
     '</tbody></table></div>';
@@ -383,7 +383,8 @@ function vResultados(){
       x.p.det.map(function(d){ return '<tr><td>' + esc(d.n) + '</td><td>' + eur(d.v) + '</td><td>' + pct(d.v / x.p.netas * 100) + '</td></tr>'; }).join('') + '</tbody></table>' +
       (x.p.detAnt && x.p.detAnt.length ? '<p class="nota-pie">Fuera de los gastos de explotación (debajo del EBITDA), anticipos de beneficio a socios: ' + x.p.detAnt.map(function(d){ return esc(d.n) + ' ' + eur(d.v); }).join(' · ') + '.</p>' : '') + '</details>';
   }).join('') + '</section>';
-  h += '<p class="nota-pie">EBITDA = ventas netas − compras − personal − gastos generales de explotación (incluye alquileres, suministros, contratos, artistas y royalty). Restaurantes: ventas de caja ÷ 1,10 y costes de Yurest. Apartamentos: base sin IVA de Avirato y contabilidad de «Apartamentos Conde de Miranda». Cada sociedad por separado.</p>';
+  var fu = C.filter(function(x){ return x.s.fuenteCostes; }).map(function(x){ return x.s.nombre + ' (contabilidad hasta el ' + fFecha(x.s.fuenteCostes.ultimoAsiento) + ')'; });
+  h += '<p class="nota-pie">EBITDA = ventas netas − compras − personal − gastos generales de explotación (incluye alquileres, suministros, asesorías, artistas y comisiones). Restaurantes: ventas de caja ÷ 1,10; costes del libro mayor de la gestoría' + (fu.length ? ': ' + esc(fu.join(', ')) : '') + ' (si no hay contabilidad de un mes, de Yurest). Debajo del EBITDA: anticipos de beneficio a socios (Glamour-Gems, Probigasa), impuestos y tasas (IBI, terraza…) y gastos financieros y extraordinarios. Apartamentos: base sin IVA de Avirato y contabilidad de «Apartamentos Conde de Miranda». Cada sociedad por separado.</p>';
   return h;
 }
 

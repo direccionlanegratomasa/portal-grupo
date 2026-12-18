@@ -30,7 +30,7 @@ var SOCIEDADES = [
     panel: 'https://direccionlanegratomasa.github.io/apartments-panel/',
     url: 'https://script.google.com/macros/s/AKfycbzK8IgHHmOWhARBs5F9-UMYvlIvTVwDXGRvECxIX7je2tJsCJ85x7_vQqVIGLOoFB0/exec' }
 ];
-var PG = { vueltas: 2000, sesionDias: 90, cacheSeg: 3600, archivo: 'portal_grupo_ultimo.json', zona: 'Europe/Madrid' };
+var PG = { contabilidad: 'portal_contabilidad.json', vueltas: 2000, sesionDias: 90, cacheSeg: 3600, archivo: 'portal_grupo_ultimo.json', zona: 'Europe/Madrid' };
 
 /* ---------------- Web ---------------- */
 function doPost(e){
@@ -176,8 +176,21 @@ function resumenes_(lista, recargar){
   }
   return res;
 }
+/** Costes de la contabilidad (libro mayor de la gestoría) ya resumidos por mes: archivo portal_contabilidad.json de Drive.
+    Para cada sociedad que aparezca, sus meses sustituyen a los de Yurest. */
+function contabilidad_(){
+  var c = CacheService.getScriptCache(), t = c.get('contab');
+  if (!t){ var it = DriveApp.getFilesByName(PG.contabilidad), f = null; while (it.hasNext()){ var x = it.next(); if (!x.isTrashed() && (!f || x.getLastUpdated() > f.getLastUpdated())) f = x; }
+    t = f ? f.getBlob().getDataAsString('UTF-8') : '{}'; try { c.put('contab', t, 600); } catch (e){} }
+  try { return JSON.parse(t); } catch (e){ return {}; }
+}
 function datos_(u, recargar){
-  var lista = permitidas_(u), R = resumenes_(lista, recargar && u.admin);
+  var lista = permitidas_(u), R = resumenes_(lista, recargar && u.admin), C = contabilidad_();
+  lista.forEach(function(s){
+    var k = C[s.id], r = R[s.id]; if (!k || !k.meses || !r || !r.datos || s.tipo === 'apartamentos') return;
+    var g = r.datos.gastos || {}; Object.keys(k.meses).forEach(function(m){ g[m] = k.meses[m]; });
+    r.datos.gastos = g; r.datos.avisoGastos = ''; r.datos.fuenteCostes = { fuente: 'contabilidad', archivo: k.archivo, ultimoAsiento: k.ultimoAsiento };
+  });
   return { ok: true, usuario: u.nombre, admin: !!u.admin, part: u.part || {}, sociedades: lista.map(function(s){
     var r = R[s.id] || {};
     return { id: s.id, nombre: s.nombre, empresa: s.empresa, tipo: s.tipo, color: s.color, tinta: s.tinta, panel: s.panel, datos: r.datos || null, actualizado: r.actualizado || '', aviso: r.aviso || '', error: r.error || '' };
